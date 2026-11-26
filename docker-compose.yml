@@ -4,7 +4,7 @@
     container_name: java_lab_mysql
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: asset_hub_db
+      MYSQL_DATABASE: catalog_db
       MYSQL_ROOT_PASSWORD: root
     ports:
       - "3306:3306"
@@ -23,6 +23,40 @@
       - ./keycloak-config:/opt/keycloak/data/import
     ports:
       - "8081:8080"
+    networks:
+      - lab-network
+
+  catalog-service:
+    build:
+      context: .
+      dockerfile: catalog-service/Dockerfile
+    container_name: java_lab_catalog_service
+    depends_on:
+      - mysql
+      - keycloak
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/catalog_db?createDatabaseIfNotExist=true&serverTimezone=UTC
+      KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
+    ports:
+      - "8080:8080"
+    networks:
+      - lab-network
+
+  order-service:
+    build:
+      context: .
+      dockerfile: order-service/Dockerfile
+    container_name: java_lab_order_service
+    depends_on:
+      - mysql
+      - keycloak
+      - catalog-service
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/order_db?createDatabaseIfNotExist=true&serverTimezone=UTC
+      KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
+      CATALOG_SERVICE_URL: http://catalog-service:8080
+    ports:
+      - "8082:8082"
     networks:
       - lab-network
 

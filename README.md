@@ -1,23 +1,23 @@
-﻿# Лабораторна робота №6 — Quartz Scheduler
+﻿# Лабораторна робота №7. Multi-module Maven
 
-## Реалізовані механізми планувальника
+## Структура проєкту
 
-### Налаштування JDBC JobStore та міграція Liquibase (`application.yaml` та `db/changelog/quartz-tables.xml`)
+### Батьківський `pom.xml`
 
-У конфігурації Spring Boot увімкнено збереження розкладу в базі даних MySQL через `job-store-type: jdbc` із делегатом `StdJDBCDelegate` та параметром `initialize-schema: never`. Створення 11 системних таблиць `QRTZ_*` винесено в міграцію Liquibase `quartz-01-create-tables`, що гарантує збереження завдань і тригерів після перезапуску застосунку або деплою нової версії.
+Кореневий `pom.xml` має `<packaging>pom</packaging>` і підключає три модулі: `common`, `catalog-service` та `order-service`. Спільні залежності (`lombok`, `spring-boot-starter-test`) і налаштування `maven-compiler-plugin` для MapStruct/Lombok винесені сюди, щоб не дублювати їх у дочірніх POM-файлах. Збірка та тести для всіх модулів запускаються однією командою `mvn verify` з кореня проєкту.
 
-### Конфігурація завдань, тригерів та часових поясів (`java_lab/config/QuartzSchedulerConfig.java`)
+### Модуль `common`
 
-У єдиному класі конфігурації оголошено два біни `JobDetail` та три біни `Trigger` із явними іменами, групами та зв'язками через `JobKey` (завдання очищення замовлень має два тригери — періодичний `SimpleTrigger` та нічний `CronTrigger`). Базові параметри задано у `JobDataMap` завдання та перевизначено на рівні тригерів, для кожного тригера визначено власну інструкцію обробки пропусків (`misfire`), а для `CronTrigger` зафіксовано часовий пояс `Europe/Kyiv` із резервним переходом на `GMT` для невідомих ідентифікаторів.
+Звичайний JAR-модуль без `main`-класу, бізнес-логіки та `spring-boot-maven-plugin`. Містить лише спільні DTO (`StorageAccountDto`, `VirtualAssetDto`, `DeliveryOrderDto`, `OrderSettlementDto`) і Enum-и (`AccountStatus`, `OrderStatus`), якими обмінюються сервіси.
 
-### Легкі класи завдань та стратегія повторного запуску (`java_lab/scheduler/job/PendingOrdersExpirationJob.java` та `java_lab/scheduler/job/StorageInventoryReportJob.java`)
+### Сервіси `catalog-service` та `order-service`
 
-Класи завдань позначено анотацією `@DisallowConcurrentExecution` для запобігання одночасному виконанню на тих самих даних. Вони не містять бізнес-логіки: перевіряють наявність і типи ключів у `mergedJobDataMap` (викидаючи явний `JobExecutionException` у разі помилки) та здійснюють один виклик відповідного сервісу Spring. У разі збою реалізовано повторний запуск з обмеженням до двох спроб через `context.getRefireCount()`, що виключає нескінченні цикли.
+Обидва модулі зібрані як окремі Spring Boot застосунки зі своїм `main`-класом, `pom.xml` (з `spring-boot-maven-plugin`), `application.yml`, міграціями Liquibase, тестами та `Dockerfile`:
 
-### Ідемпотентні транзакційні сервіси (`java_lab/service/OrderMaintenanceService.java` та `java_lab/service/InventoryReportService.java`)
+* **`catalog-service` (порт `8080`, БД `catalog_db`):** робота зі сховищами (`StorageAccount`) і віртуальними активами (`VirtualAsset`), щоденний Quartz-звіт інвентаризації (`StorageInventoryReportJob`) та внутрішні ендпоінти `/api/internal/**` для резервування і повернення залишків.
+* **`order-service` (порт `8082`, БД `order_db`):** замовлення (`DeliveryOrder`), AOP-аспекти (`IdempotencyAspect`, `CustomerTagMaskingAspect`, `ActiveStorageValidationAspect`), асинхронна логістика і генерація ZIP-квитанцій (`OrderLogisticsAsyncService`), Quartz-очищення прострочених замовлень (`PendingOrdersExpirationJob`). До каталогу звертається через HTTP-клієнт `CatalogClient`, без прямої залежності на `catalog-service` у `pom.xml`.
 
-Бізнес-логіка та межі транзакцій (`@Transactional`) винесені на рівень сервісів: `OrderMaintenanceService` скасовує прострочені замовлення у статусі `PENDING` і повертає зарезервовану кількість віртуальних активів на баланс, а `InventoryReportService` формує щоденний звіт залишків на складі. Обидва сервіси реалізовані ідемпотентно, тому повторний запуск одразу після першого не змінює стан даних або файлів.
+### Перевірка
 
-### Тести
-
-`QuartzSchedulerTest.java` — модульні тести для перевірки зв'язків JobKey, пріоритету параметрів JobDataMap, обробки відсутніх ключів, наявності @DisallowConcurrentExecution, інструкцій misfire, часових поясів, ідемпотентності обох сервісів та обмеження кількості повторних спроб при збоях
+* `mvn dependency:tree "-Dincludes=com.example"` показує, що `catalog-service` та `order-service` не залежать один від одного і підключають лише `com.example:common`.
+* `mvn verify` з кореня репозиторію збирає всі модулі та проходить 34 тести (9 у `catalog-service` і 25 в `order-service`).

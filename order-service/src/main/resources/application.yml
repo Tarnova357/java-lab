@@ -8,7 +8,6 @@ spring:
     oauth2:
       resourceserver:
         jwt:
-          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}
           jwk-set-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/certs
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/order_db?createDatabaseIfNotExist=true&serverTimezone=UTC}
@@ -34,6 +33,13 @@ spring:
       org.quartz.jobStore.useProperties: false
       org.quartz.jobStore.tablePrefix: QRTZ_
       org.quartz.threadPool.threadCount: 2
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+
+
 
 catalog:
   service:

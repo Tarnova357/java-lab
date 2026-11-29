@@ -4,17 +4,20 @@ import com.example.common.dto.DeliveryOrderDto;
 import com.example.common.dto.OrderSettlementDto;
 import com.example.common.dto.VirtualAssetDto;
 import com.example.common.enums.OrderStatus;
+import com.example.common.event.OrderCancelledEvent;
+import com.example.common.event.OrderCreatedEvent;
 import com.example.order.annotation.MaskCustomerTag;
-import com.example.order.annotation.VerifyActiveStorage;
 import com.example.order.client.CatalogClient;
 import com.example.order.entity.DeliveryOrder;
 import com.example.order.mapper.DeliveryOrderMapper;
 import com.example.order.repository.DeliveryOrderRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -29,24 +32,54 @@ public class DeliveryOrderService {
     private final CatalogClient catalogClient;
     private final DeliveryOrderMapper mapper;
     private final OrderLogisticsAsyncService asyncLogisticsService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
-    @VerifyActiveStorage
     public DeliveryOrderDto create(DeliveryOrderDto dto) {
-        VirtualAssetDto asset = catalogClient.reserveStock(dto.getVirtualAssetId(), dto.getQuantity());
-        if (asset == null) {
-            throw new RuntimeException("Virtual asset not found with id: " + dto.getVirtualAssetId());
+        if (dto.getQuantity() == null || dto.getQuantity() <= 0) {
+            throw new IllegalArgumentException("Quantity must be greater than 0");
         }
 
         DeliveryOrder entity = mapper.toEntity(dto);
-        entity.setVirtualAssetId(asset.getId());
-        entity.setPlatform(asset.getPlatform());
-        entity.setTotalPrice(asset.getUnitPrice() * dto.getQuantity());
+        entity.setVirtualAssetId(dto.getVirtualAssetId());
+        entity.setPlatform(dto.getPlatform() != null && !dto.getPlatform().isBlank() ? dto.getPlatform() : "UNKNOWN");
+        entity.setTotalPrice(dto.getTotalPrice() != null ? dto.getTotalPrice() : 0.0);
         entity.setStatus(OrderStatus.PENDING);
 
-        DeliveryOrderDto savedDto = mapper.toDto(orderRepository.save(entity));
+        DeliveryOrder saved = orderRepository.save(entity);
+        DeliveryOrderDto savedDto = mapper.toDto(saved);
+
+        eventPublisher.publishEvent(new OrderCreatedEvent(
+                UUID.randomUUID(),
+                saved.getId(),
+                saved.getVirtualAssetId(),
+                saved.getQuantity()
+        ));
+
         asyncLogisticsService.generateSignedReceiptArchive(savedDto);
         return savedDto;
+    }
+
+    @Transactional
+    public DeliveryOrderDto cancel(Long id) {
+        DeliveryOrder existing = orderRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Order not found with id: " + id));
+
+        if (existing.getStatus() == OrderStatus.CANCELLED) {
+            throw new IllegalArgumentException("Order is already cancelled");
+        }
+
+        existing.setStatus(OrderStatus.CANCELLED);
+        DeliveryOrder saved = orderRepository.save(existing);
+
+        eventPublisher.publishEvent(new OrderCancelledEvent(
+                UUID.randomUUID(),
+                saved.getId(),
+                saved.getVirtualAssetId(),
+                saved.getQuantity()
+        ));
+
+        return mapper.toDto(saved);
     }
 
     public OrderSettlementDto calculateOrderSettlement(Long orderId, long timeoutMs) {

@@ -31,6 +31,24 @@
     networks:
       - lab-network
 
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: java_lab_rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - lab-network
+
   catalog-service:
     build:
       context: .
@@ -40,9 +58,12 @@
     depends_on:
       mysql:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
     environment:
       DB_URL: jdbc:mysql://mysql:3306/catalog_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
+      RABBITMQ_HOST: rabbitmq
     ports:
       - "8080:8080"
     networks:
@@ -57,12 +78,15 @@
     depends_on:
       mysql:
         condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
       catalog-service:
         condition: service_started
     environment:
       DB_URL: jdbc:mysql://mysql:3306/order_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
       CATALOG_SERVICE_URL: http://catalog-service:8080
+      RABBITMQ_HOST: rabbitmq
     ports:
       - "8082:8082"
     networks:

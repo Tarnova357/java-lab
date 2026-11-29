@@ -1,16 +1,20 @@
 package com.example.catalog.service;
 
-import com.example.common.dto.StorageAccountDto;
 import com.example.catalog.entity.StorageAccount;
-import com.example.common.enums.AccountStatus;
+import com.example.catalog.entity.VirtualAsset;
 import com.example.catalog.mapper.StorageAccountMapper;
 import com.example.catalog.repository.StorageAccountRepository;
 import com.example.catalog.repository.VirtualAssetRepository;
+import com.example.common.dto.StorageAccountDto;
+import com.example.common.enums.AccountStatus;
+import com.example.common.event.StorageAccountStatusChangedEvent;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @Service
@@ -20,6 +24,7 @@ public class StorageAccountService {
     private final StorageAccountRepository repository;
     private final VirtualAssetRepository virtualAssetRepository;
     private final StorageAccountMapper mapper;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public StorageAccountDto create(StorageAccountDto dto) {
@@ -54,11 +59,28 @@ public class StorageAccountService {
             }
         }
 
+        AccountStatus oldStatus = existing.getStatus();
         existing.setUsername(dto.getUsername());
         existing.setPlatform(dto.getPlatform().toUpperCase());
         existing.setStatus(dto.getStatus());
 
-        return mapper.toDto(repository.save(existing));
+        StorageAccount saved = repository.save(existing);
+
+        if (oldStatus != saved.getStatus()) {
+            List<Long> affectedAssetIds = virtualAssetRepository.findByStorageAccountId(saved.getId())
+                    .stream()
+                    .map(VirtualAsset::getId)
+                    .toList();
+
+            eventPublisher.publishEvent(new StorageAccountStatusChangedEvent(
+                    UUID.randomUUID(),
+                    saved.getId(),
+                    saved.getStatus(),
+                    affectedAssetIds
+            ));
+        }
+
+        return mapper.toDto(saved);
     }
 
     @Transactional

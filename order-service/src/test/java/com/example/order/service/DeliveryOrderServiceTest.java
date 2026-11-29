@@ -3,6 +3,8 @@ package com.example.order.service;
 import com.example.common.dto.DeliveryOrderDto;
 import com.example.common.dto.VirtualAssetDto;
 import com.example.common.enums.OrderStatus;
+import com.example.common.event.OrderCancelledEvent;
+import com.example.common.event.OrderCreatedEvent;
 import com.example.order.client.CatalogClient;
 import com.example.order.entity.DeliveryOrder;
 import com.example.order.mapper.DeliveryOrderMapper;
@@ -14,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 import java.util.Optional;
@@ -36,22 +39,21 @@ class DeliveryOrderServiceTest {
     @Mock
     private OrderLogisticsAsyncService asyncLogisticsService;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     @InjectMocks
     private DeliveryOrderService orderService;
 
     @Test
-    @DisplayName("create: резервує актив через CatalogClient, створює замовлення та запускає генерацію квитанції")
-    void create_validRequest_reservesStockAndCreatesOrder() {
+    @DisplayName("create: зберігає замовлення, публікує OrderCreatedEvent без HTTP-виклику до CatalogClient")
+    void create_validRequest_savesOrderAndPublishesEvent() {
         DeliveryOrderDto inputDto = new DeliveryOrderDto();
         inputDto.setVirtualAssetId(1L);
         inputDto.setQuantity(3L);
         inputDto.setCustomerTag("Player1");
-
-        VirtualAssetDto reservedAsset = new VirtualAssetDto();
-        reservedAsset.setId(1L);
-        reservedAsset.setAmount(7L);
-        reservedAsset.setPlatform("ROBLOX");
-        reservedAsset.setUnitPrice(5.0);
+        inputDto.setPlatform("ROBLOX");
+        inputDto.setTotalPrice(15.0);
 
         DeliveryOrder entity = new DeliveryOrder();
         entity.setCustomerTag("Player1");
@@ -62,6 +64,7 @@ class DeliveryOrderServiceTest {
         savedEntity.setStatus(OrderStatus.PENDING);
         savedEntity.setPlatform("ROBLOX");
         savedEntity.setTotalPrice(15.0);
+        savedEntity.setQuantity(3L);
         savedEntity.setVirtualAssetId(1L);
 
         DeliveryOrderDto expectedDto = new DeliveryOrderDto();
@@ -71,7 +74,6 @@ class DeliveryOrderServiceTest {
         expectedDto.setTotalPrice(15.0);
         expectedDto.setVirtualAssetId(1L);
 
-        when(catalogClient.reserveStock(1L, 3L)).thenReturn(reservedAsset);
         when(mapper.toEntity(inputDto)).thenReturn(entity);
         when(orderRepository.save(entity)).thenReturn(savedEntity);
         when(mapper.toDto(savedEntity)).thenReturn(expectedDto);
@@ -81,29 +83,51 @@ class DeliveryOrderServiceTest {
         assertNotNull(actualDto);
         assertEquals(100L, actualDto.getId());
         assertEquals(OrderStatus.PENDING, actualDto.getStatus());
-        assertEquals("ROBLOX", actualDto.getPlatform());
-        assertEquals(15.0, actualDto.getTotalPrice());
 
-        ArgumentCaptor<DeliveryOrder> orderCaptor = ArgumentCaptor.forClass(DeliveryOrder.class);
-        verify(orderRepository).save(orderCaptor.capture());
-        assertEquals(1L, orderCaptor.getValue().getVirtualAssetId());
+        ArgumentCaptor<OrderCreatedEvent> eventCaptor = ArgumentCaptor.forClass(OrderCreatedEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(100L, eventCaptor.getValue().getOrderId());
+        assertEquals(1L, eventCaptor.getValue().getVirtualAssetId());
+        assertEquals(3L, eventCaptor.getValue().getQuantity());
+
+        verifyNoInteractions(catalogClient);
         verify(asyncLogisticsService).generateSignedReceiptArchive(expectedDto);
     }
 
     @Test
-    @DisplayName("create: викидає виняток, якщо актив не знайдено")
-    void create_assetNotFound_throwsRuntimeException() {
+    @DisplayName("create: при некоректній кількості кидає виняток і не публікує подію")
+    void create_invalidQuantity_throwsAndDoesNotPublishEvent() {
         DeliveryOrderDto inputDto = new DeliveryOrderDto();
-        inputDto.setVirtualAssetId(999L);
-        inputDto.setQuantity(1L);
-        when(catalogClient.reserveStock(999L, 1L)).thenReturn(null);
+        inputDto.setVirtualAssetId(1L);
+        inputDto.setQuantity(0L);
 
-        RuntimeException exception = assertThrows(
-                RuntimeException.class,
-                () -> orderService.create(inputDto)
-        );
-        assertTrue(exception.getMessage().contains("Virtual asset not found with id: 999"));
+        assertThrows(IllegalArgumentException.class, () -> orderService.create(inputDto));
         verify(orderRepository, never()).save(any());
+        verifyNoInteractions(eventPublisher);
+    }
+
+    @Test
+    @DisplayName("cancel: змінює статус на CANCELLED та публікує OrderCancelledEvent")
+    void cancel_pendingOrder_cancelsAndPublishesEvent() {
+        DeliveryOrder existing = new DeliveryOrder();
+        existing.setId(10L);
+        existing.setStatus(OrderStatus.PENDING);
+        existing.setVirtualAssetId(1L);
+        existing.setQuantity(2L);
+
+        DeliveryOrderDto expectedDto = new DeliveryOrderDto();
+        expectedDto.setId(10L);
+        expectedDto.setStatus(OrderStatus.CANCELLED);
+
+        when(orderRepository.findById(10L)).thenReturn(Optional.of(existing));
+        when(orderRepository.save(existing)).thenReturn(existing);
+        when(mapper.toDto(existing)).thenReturn(expectedDto);
+
+        DeliveryOrderDto result = orderService.cancel(10L);
+
+        assertEquals(OrderStatus.CANCELLED, result.getStatus());
+        verify(eventPublisher).publishEvent(any(OrderCancelledEvent.class));
+        verifyNoInteractions(catalogClient);
     }
 
     @Test

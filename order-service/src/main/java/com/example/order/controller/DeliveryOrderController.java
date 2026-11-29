@@ -81,4 +81,9 @@ public class DeliveryOrderController {
         }
         return ResponseEntity.ok(java.util.Map.of("status", "Queued " + requestsCount + " tasks"));
     }
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    @PostMapping("/{id}/cancel")
+    public ResponseEntity<DeliveryOrderDto> cancel(@PathVariable Long id) {
+        return ResponseEntity.ok(service.cancel(id));
+    }
 }

@@ -4,10 +4,15 @@
     container_name: java_lab_mysql
     restart: unless-stopped
     environment:
-      MYSQL_DATABASE: catalog_db
+      MYSQL_DATABASE: asset_hub_db
       MYSQL_ROOT_PASSWORD: root
     ports:
       - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - lab-network
 
@@ -31,9 +36,10 @@
       context: .
       dockerfile: catalog-service/Dockerfile
     container_name: java_lab_catalog_service
+    restart: on-failure
     depends_on:
-      - mysql
-      - keycloak
+      mysql:
+        condition: service_healthy
     environment:
       DB_URL: jdbc:mysql://mysql:3306/catalog_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
@@ -47,10 +53,12 @@
       context: .
       dockerfile: order-service/Dockerfile
     container_name: java_lab_order_service
+    restart: on-failure
     depends_on:
-      - mysql
-      - keycloak
-      - catalog-service
+      mysql:
+        condition: service_healthy
+      catalog-service:
+        condition: service_started
     environment:
       DB_URL: jdbc:mysql://mysql:3306/order_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm

@@ -15,10 +15,15 @@ spring:
             authorization-grant-type: authorization_code
         provider:
           keycloak:
-            issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}
+            authorization-uri: ${KEYCLOAK_PUBLIC_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/auth
+            token-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/token
+            user-info-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/userinfo
+            jwk-set-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/certs
+            user-name-attribute: preferred_username
       resourceserver:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}
+          jwk-set-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8081/realms/java-lab-realm}/protocol/openid-connect/certs
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/catalog_db?createDatabaseIfNotExist=true&serverTimezone=UTC}
     username: ${DB_USERNAME:root}

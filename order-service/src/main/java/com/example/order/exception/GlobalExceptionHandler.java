@@ -101,4 +101,11 @@ public class GlobalExceptionHandler {
                 "message", "Черга асинхронних задач переповнена. Будь ласка, повторіть спробу пізніше."
         ));
     }
+    @ExceptionHandler(ReportGenerationException.class)
+    public ResponseEntity<?> handleReportGenerationException(ReportGenerationException ex) {
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                "error", "Report Generation Failed",
+                "message", String.valueOf(ex.getMessage())
+        ));
+    }
 }

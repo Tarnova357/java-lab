@@ -2,7 +2,6 @@ package com.example.order.service;
 
 import com.example.common.dto.DeliveryOrderDto;
 import com.example.common.dto.OrderSettlementDto;
-import com.example.order.client.CatalogClient;
 import com.example.order.config.AsyncConfig;
 import com.example.order.mapper.DeliveryOrderMapper;
 import com.example.order.repository.DeliveryOrderRepository;
@@ -19,7 +18,7 @@ import org.springframework.core.task.TaskRejectedException;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-
+import com.example.order.port.CatalogPort;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.lang.reflect.Method;
@@ -119,7 +118,8 @@ class AsyncProcessingTest {
     private DeliveryOrderRepository orderRepository;
 
     @MockitoBean
-    private CatalogClient catalogClient;
+    private CatalogPort catalogPort;
+
 
     @MockitoBean
     private DeliveryOrderMapper mapper;

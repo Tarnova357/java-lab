@@ -2,14 +2,16 @@ package com.example.order.service;
 
 import com.example.common.dto.DeliveryOrderDto;
 import com.example.common.dto.OrderSettlementDto;
-import com.example.common.dto.VirtualAssetDto;
+import com.example.common.enums.AccountStatus;
 import com.example.common.enums.OrderStatus;
 import com.example.common.event.OrderCancelledEvent;
 import com.example.common.event.OrderCreatedEvent;
 import com.example.order.annotation.MaskCustomerTag;
-import com.example.order.client.CatalogClient;
 import com.example.order.entity.DeliveryOrder;
 import com.example.order.mapper.DeliveryOrderMapper;
+import com.example.order.port.AssetPricingPort;
+import com.example.order.port.AssetStockPort;
+import com.example.order.port.StorageAccountStatusPort;
 import com.example.order.repository.DeliveryOrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,7 +31,9 @@ public class DeliveryOrderService {
     private static final double FALLBACK_USD_RATE = 41.50;
 
     private final DeliveryOrderRepository orderRepository;
-    private final CatalogClient catalogClient;
+    private final AssetPricingPort assetPricingPort;
+    private final AssetStockPort assetStockPort;
+    private final StorageAccountStatusPort storageAccountStatusPort;
     private final DeliveryOrderMapper mapper;
     private final OrderLogisticsAsyncService asyncLogisticsService;
     private final ApplicationEventPublisher eventPublisher;
@@ -58,6 +62,37 @@ public class DeliveryOrderService {
 
         asyncLogisticsService.generateSignedReceiptArchive(savedDto);
         return savedDto;
+    }
+
+    @Transactional
+    public DeliveryOrderDto confirm(Long id) {
+        DeliveryOrder existing = orderRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Order not found with id: " + id));
+
+        if (existing.getStatus() != OrderStatus.PENDING) {
+            throw new IllegalArgumentException("Only PENDING orders can be confirmed");
+        }
+
+        AssetPricingPort.AssetPricingInfo pricing = assetPricingPort.getAssetPricing(existing.getVirtualAssetId());
+        StorageAccountStatusPort.StorageAccountStatusInfo account =
+                storageAccountStatusPort.getStorageAccountStatus(pricing.storageAccountId());
+
+        if (account.status() != AccountStatus.ACTIVE) {
+            throw new IllegalArgumentException(
+                    "Cannot confirm order: storage account '" + account.username() + "' is " + account.status()
+            );
+        }
+
+        AssetStockPort.AssetStockInfo stock = assetStockPort.getAssetStock(existing.getVirtualAssetId());
+        if (stock.availableAmount() < existing.getQuantity()) {
+            throw new IllegalArgumentException(
+                    "Insufficient stock for asset '" + stock.name() + "': available " +
+                            stock.availableAmount() + ", requested " + existing.getQuantity()
+            );
+        }
+
+        existing.setStatus(OrderStatus.IN_PROGRESS);
+        return mapper.toDto(orderRepository.save(existing));
     }
 
     @Transactional
@@ -130,7 +165,7 @@ public class DeliveryOrderService {
         }).join();
     }
 
-    @MaskCustomerTag(visiblePrefix = 2, visibleSuffix = 2, bypassForAdmin = true)
+    @MaskCustomerTag()
     public List<DeliveryOrderDto> getAll() {
         return orderRepository.findAll().stream()
                 .map(mapper::toDto)
@@ -141,7 +176,7 @@ public class DeliveryOrderService {
         return this.getAll();
     }
 
-    @MaskCustomerTag(visiblePrefix = 2, visibleSuffix = 2, bypassForAdmin = true)
+    @MaskCustomerTag()
     public DeliveryOrderDto getById(Long id) {
         DeliveryOrder entity = orderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found with id: " + id));
@@ -153,17 +188,14 @@ public class DeliveryOrderService {
         DeliveryOrder existing = orderRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Order not found with id: " + id));
 
-        VirtualAssetDto asset = catalogClient.getAssetById(dto.getVirtualAssetId());
-        if (asset == null) {
-            throw new RuntimeException("Virtual asset not found with id: " + dto.getVirtualAssetId());
-        }
+        AssetPricingPort.AssetPricingInfo pricing = assetPricingPort.getAssetPricing(dto.getVirtualAssetId());
 
         existing.setCustomerTag(dto.getCustomerTag());
         existing.setQuantity(dto.getQuantity());
-        existing.setPlatform(asset.getPlatform());
-        existing.setTotalPrice(asset.getUnitPrice() * dto.getQuantity());
+        existing.setPlatform(pricing.platform());
+        existing.setTotalPrice(pricing.unitPrice() * dto.getQuantity());
         existing.setStatus(dto.getStatus() != null ? dto.getStatus() : existing.getStatus());
-        existing.setVirtualAssetId(asset.getId());
+        existing.setVirtualAssetId(pricing.assetId());
 
         return mapper.toDto(orderRepository.save(existing));
     }

@@ -64,8 +64,11 @@
       DB_URL: jdbc:mysql://mysql:3306/catalog_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
       RABBITMQ_HOST: rabbitmq
+      CATALOG_GRPC_ENABLED: ${CATALOG_GRPC_ENABLED:-true}
+      CATALOG_GRPC_PORT: 9090
     ports:
       - "8080:8080"
+      - "9090:9090"
     networks:
       - lab-network
 
@@ -86,6 +89,12 @@
       DB_URL: jdbc:mysql://mysql:3306/order_db?createDatabaseIfNotExist=true&serverTimezone=UTC
       KEYCLOAK_ISSUER_URI: http://keycloak:8080/realms/java-lab-realm
       CATALOG_SERVICE_URL: http://catalog-service:8080
+      CATALOG_CLIENT_TRANSPORT: ${CATALOG_CLIENT_TRANSPORT:-grpc}
+      CATALOG_GRPC_HOST: catalog-service
+      CATALOG_GRPC_PORT: 9090
+      CATALOG_HTTP_CONNECT_TIMEOUT_MS: 2000
+      CATALOG_HTTP_READ_TIMEOUT_MS: 3000
+      CATALOG_GRPC_DEADLINE_MS: 2000
       RABBITMQ_HOST: rabbitmq
     ports:
       - "8082:8082"

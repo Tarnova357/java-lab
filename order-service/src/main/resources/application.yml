@@ -40,7 +40,16 @@ spring:
     password: ${RABBITMQ_PASSWORD:guest}
 
 
-
 catalog:
   service:
     url: ${CATALOG_SERVICE_URL:http://localhost:8080}
+  client:
+    transport: ${CATALOG_CLIENT_TRANSPORT:http}
+    http:
+      connect-timeout-ms: ${CATALOG_HTTP_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${CATALOG_HTTP_READ_TIMEOUT_MS:3000}
+  grpc:
+    client:
+      host: ${CATALOG_GRPC_HOST:localhost}
+      port: ${CATALOG_GRPC_PORT:9090}
+      deadline-ms: ${CATALOG_GRPC_DEADLINE_MS:2000}

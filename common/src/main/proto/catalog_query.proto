@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_package = "com.example.common.grpc";
+option java_outer_classname = "CatalogQueryProto";
+
+package catalog;
+
+service CatalogQueryService {
+  rpc GetAssetPricing (AssetIdRequest) returns (AssetPricingResponse);
+  rpc GetAssetStock (AssetIdRequest) returns (AssetStockResponse);
+  rpc GetStorageAccountStatus (StorageAccountIdRequest) returns (StorageAccountStatusResponse);
+}
+
+message AssetIdRequest {
+  int64 asset_id = 1;
+}
+
+message AssetPricingResponse {
+  int64 asset_id = 1;
+  string platform = 2;
+  double unit_price = 3;
+  int64 storage_account_id = 4;
+}
+
+message AssetStockResponse {
+  int64 asset_id = 1;
+  string name = 2;
+  int64 available_amount = 3;
+}
+
+message StorageAccountIdRequest {
+  int64 storage_account_id = 1;
+}
+
+message StorageAccountStatusResponse {
+  int64 storage_account_id = 1;
+  string username = 2;
+  string status = 3;
+}

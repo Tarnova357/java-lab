@@ -1,6 +1,7 @@
 package com.example.order.exception;
 
 import org.springframework.context.support.DefaultMessageSourceResolvable;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -10,71 +11,86 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(CatalogResourceNotFoundException.class)
+    public ResponseEntity<?> handleCatalogNotFound(CatalogResourceNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                "error", "Not Found",
+                "message", String.valueOf(ex.getMessage())
+        ));
+    }
+
+    @ExceptionHandler(CatalogServiceUnavailableException.class)
+    public ResponseEntity<?> handleCatalogUnavailable(CatalogServiceUnavailableException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "error", "Service Unavailable",
+                "message", String.valueOf(ex.getMessage())
+        ));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
-    public ResponseEntity<Map<String, String>> handleAccessDeniedException(AccessDeniedException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Forbidden");
-        response.put("message", "Access denied: insufficient permissions to perform this operation");
-        return new ResponseEntity<>(response, HttpStatus.FORBIDDEN);
+    public ResponseEntity<?> handleAccessDeniedException(AccessDeniedException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "error", "Forbidden",
+                "message", "Access denied: insufficient permissions to perform this operation"
+        ));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<Map<String, String>> handleValidationExceptions(MethodArgumentNotValidException ex) {
+    public ResponseEntity<?> handleValidationExceptions(MethodArgumentNotValidException ex) {
         String errorMessage = ex.getBindingResult().getAllErrors().stream()
                 .map(DefaultMessageSourceResolvable::getDefaultMessage)
                 .collect(Collectors.joining("; "));
 
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Validation Failed");
-        response.put("message", errorMessage);
-        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
+                "error", "Validation Failed",
+                "message", errorMessage
+        ));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
-    public ResponseEntity<Map<String, String>> handleIllegalArgumentException(IllegalArgumentException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Bad Request");
-        response.put("message", ex.getMessage());
-        return new ResponseEntity<>(response, HttpStatus.BAD_REQUEST);
+    public ResponseEntity<?> handleIllegalArgumentException(IllegalArgumentException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
+                "error", "Bad Request",
+                "message", String.valueOf(ex.getMessage())
+        ));
     }
 
     @ExceptionHandler(ConcurrencyFailureException.class)
-    public ResponseEntity<Map<String, String>> handleConcurrencyConflict(ConcurrencyFailureException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Conflict");
-        response.put("message", "Resource is currently being modified by another request. Please try again.");
-        return new ResponseEntity<>(response, HttpStatus.CONFLICT);
+    public ResponseEntity<?> handleConcurrencyConflict(ConcurrencyFailureException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "error", "Conflict",
+                "message", "Resource is currently being modified by another request. Please try again."
+        ));
     }
 
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, String>> handleResponseStatusException(ResponseStatusException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", ex.getStatusCode().toString());
-        response.put("message", ex.getReason() != null ? ex.getReason() : ex.getStatusCode().toString());
-        return new ResponseEntity<>(response, ex.getStatusCode());
+    public ResponseEntity<?> handleResponseStatusException(ResponseStatusException ex) {
+        String message = ex.getReason() != null ? ex.getReason() : ex.getStatusCode().toString();
+        return ResponseEntity.status(ex.getStatusCode()).body(Map.of(
+                "error", ex.getStatusCode().toString(),
+                "message", message
+        ));
     }
 
     @ExceptionHandler(RuntimeException.class)
-    public ResponseEntity<Map<String, String>> handleRuntimeException(RuntimeException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Not Found");
-        response.put("message", ex.getMessage());
-        return new ResponseEntity<>(response, HttpStatus.NOT_FOUND);
+    public ResponseEntity<?> handleRuntimeException(RuntimeException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
+                "error", "Not Found",
+                "message", String.valueOf(ex.getMessage())
+        ));
     }
 
-    @ExceptionHandler(org.springframework.core.task.TaskRejectedException.class)
-    public ResponseEntity handleTaskRejectedException(
-            org.springframework.core.task.TaskRejectedException ex) {
-        Map<String, String> response = new HashMap<>();
-        response.put("error", "Service Unavailable");
-        response.put("message", "Черга асинхронних задач переповнена. Будь ласка, повторіть спробу пізніше.");
-        return new ResponseEntity<>(response, HttpStatus.SERVICE_UNAVAILABLE);
+    @ExceptionHandler(TaskRejectedException.class)
+    public ResponseEntity<?> handleTaskRejectedException(TaskRejectedException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "error", "Service Unavailable",
+                "message", "Черга асинхронних задач переповнена. Будь ласка, повторіть спробу пізніше."
+        ));
     }
 }

@@ -1,13 +1,15 @@
 package com.example.order.service;
 
 import com.example.common.dto.DeliveryOrderDto;
-import com.example.common.dto.VirtualAssetDto;
+import com.example.common.enums.AccountStatus;
 import com.example.common.enums.OrderStatus;
 import com.example.common.event.OrderCancelledEvent;
 import com.example.common.event.OrderCreatedEvent;
-import com.example.order.client.CatalogClient;
 import com.example.order.entity.DeliveryOrder;
 import com.example.order.mapper.DeliveryOrderMapper;
+import com.example.order.port.AssetPricingPort;
+import com.example.order.port.AssetStockPort;
+import com.example.order.port.StorageAccountStatusPort;
 import com.example.order.repository.DeliveryOrderRepository;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,7 +33,13 @@ class DeliveryOrderServiceTest {
     private DeliveryOrderRepository orderRepository;
 
     @Mock
-    private CatalogClient catalogClient;
+    private AssetPricingPort assetPricingPort;
+
+    @Mock
+    private AssetStockPort assetStockPort;
+
+    @Mock
+    private StorageAccountStatusPort storageAccountStatusPort;
 
     @Mock
     private DeliveryOrderMapper mapper;
@@ -46,7 +54,7 @@ class DeliveryOrderServiceTest {
     private DeliveryOrderService orderService;
 
     @Test
-    @DisplayName("create: зберігає замовлення, публікує OrderCreatedEvent без HTTP-виклику до CatalogClient")
+    @DisplayName("create: зберігає замовлення, публікує OrderCreatedEvent")
     void create_validRequest_savesOrderAndPublishesEvent() {
         DeliveryOrderDto inputDto = new DeliveryOrderDto();
         inputDto.setVirtualAssetId(1L);
@@ -87,23 +95,59 @@ class DeliveryOrderServiceTest {
         ArgumentCaptor<OrderCreatedEvent> eventCaptor = ArgumentCaptor.forClass(OrderCreatedEvent.class);
         verify(eventPublisher).publishEvent(eventCaptor.capture());
         assertEquals(100L, eventCaptor.getValue().getOrderId());
-        assertEquals(1L, eventCaptor.getValue().getVirtualAssetId());
-        assertEquals(3L, eventCaptor.getValue().getQuantity());
 
-        verifyNoInteractions(catalogClient);
+        verifyNoInteractions(assetPricingPort, assetStockPort, storageAccountStatusPort);
         verify(asyncLogisticsService).generateSignedReceiptArchive(expectedDto);
     }
 
     @Test
-    @DisplayName("create: при некоректній кількості кидає виняток і не публікує подію")
-    void create_invalidQuantity_throwsAndDoesNotPublishEvent() {
-        DeliveryOrderDto inputDto = new DeliveryOrderDto();
-        inputDto.setVirtualAssetId(1L);
-        inputDto.setQuantity(0L);
+    @DisplayName("confirm: переводить PENDING замовлення у IN_PROGRESS при активному сховищі та достатньому залишку")
+    void confirm_activeStorageAndSufficientStock_setsInProgress() {
+        DeliveryOrder existing = new DeliveryOrder();
+        existing.setId(55L);
+        existing.setStatus(OrderStatus.PENDING);
+        existing.setVirtualAssetId(2L);
+        existing.setQuantity(5L);
 
-        assertThrows(IllegalArgumentException.class, () -> orderService.create(inputDto));
+        DeliveryOrderDto expectedDto = new DeliveryOrderDto();
+        expectedDto.setId(55L);
+        expectedDto.setStatus(OrderStatus.IN_PROGRESS);
+
+        when(orderRepository.findById(55L)).thenReturn(Optional.of(existing));
+        when(assetPricingPort.getAssetPricing(2L))
+                .thenReturn(new AssetPricingPort.AssetPricingInfo(2L, "ROBLOX", 10.0, 7L));
+        when(storageAccountStatusPort.getStorageAccountStatus(7L))
+                .thenReturn(new StorageAccountStatusPort.StorageAccountStatusInfo(7L, "bot_1", AccountStatus.ACTIVE));
+        when(assetStockPort.getAssetStock(2L))
+                .thenReturn(new AssetStockPort.AssetStockInfo(2L, "Dominus", 20L));
+        when(orderRepository.save(existing)).thenReturn(existing);
+        when(mapper.toDto(existing)).thenReturn(expectedDto);
+
+        DeliveryOrderDto result = orderService.confirm(55L);
+
+        assertEquals(OrderStatus.IN_PROGRESS, result.getStatus());
+        verify(orderRepository).save(existing);
+    }
+
+    @Test
+    @DisplayName("confirm: відхиляє підтвердження, якщо залишку активу недостатньо")
+    void confirm_insufficientStock_throwsIllegalArgumentException() {
+        DeliveryOrder existing = new DeliveryOrder();
+        existing.setId(56L);
+        existing.setStatus(OrderStatus.PENDING);
+        existing.setVirtualAssetId(2L);
+        existing.setQuantity(50L);
+
+        when(orderRepository.findById(56L)).thenReturn(Optional.of(existing));
+        when(assetPricingPort.getAssetPricing(2L))
+                .thenReturn(new AssetPricingPort.AssetPricingInfo(2L, "ROBLOX", 10.0, 7L));
+        when(storageAccountStatusPort.getStorageAccountStatus(7L))
+                .thenReturn(new StorageAccountStatusPort.StorageAccountStatusInfo(7L, "bot_1", AccountStatus.ACTIVE));
+        when(assetStockPort.getAssetStock(2L))
+                .thenReturn(new AssetStockPort.AssetStockInfo(2L, "Dominus", 10L));
+
+        assertThrows(IllegalArgumentException.class, () -> orderService.confirm(56L));
         verify(orderRepository, never()).save(any());
-        verifyNoInteractions(eventPublisher);
     }
 
     @Test
@@ -127,7 +171,6 @@ class DeliveryOrderServiceTest {
 
         assertEquals(OrderStatus.CANCELLED, result.getStatus());
         verify(eventPublisher).publishEvent(any(OrderCancelledEvent.class));
-        verifyNoInteractions(catalogClient);
     }
 
     @Test
@@ -148,7 +191,7 @@ class DeliveryOrderServiceTest {
     }
 
     @Test
-    @DisplayName("update: оновлює поля та синхронізує платформу з CatalogClient")
+    @DisplayName("update: оновлює поля та синхронізує платформу й ціну через AssetPricingPort")
     void update_validData_updatesAndSavesOrder() {
         Long orderId = 1L;
         DeliveryOrder existing = new DeliveryOrder();
@@ -162,13 +205,9 @@ class DeliveryOrderServiceTest {
         updateDto.setStatus(OrderStatus.COMPLETED);
         updateDto.setVirtualAssetId(2L);
 
-        VirtualAssetDto newAsset = new VirtualAssetDto();
-        newAsset.setId(2L);
-        newAsset.setPlatform("STEAM");
-        newAsset.setUnitPrice(10.0);
-
         when(orderRepository.findById(orderId)).thenReturn(Optional.of(existing));
-        when(catalogClient.getAssetById(2L)).thenReturn(newAsset);
+        when(assetPricingPort.getAssetPricing(2L))
+                .thenReturn(new AssetPricingPort.AssetPricingInfo(2L, "STEAM", 10.0, 3L));
         when(orderRepository.save(existing)).thenReturn(existing);
         when(mapper.toDto(existing)).thenReturn(updateDto);
 

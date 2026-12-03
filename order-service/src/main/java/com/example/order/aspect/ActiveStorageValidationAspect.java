@@ -1,10 +1,9 @@
 package com.example.order.aspect;
 
 import com.example.common.dto.DeliveryOrderDto;
-import com.example.common.dto.StorageAccountDto;
-import com.example.common.dto.VirtualAssetDto;
 import com.example.common.enums.AccountStatus;
-import com.example.order.client.CatalogClient;
+import com.example.order.port.AssetPricingPort;
+import com.example.order.port.StorageAccountStatusPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -18,26 +17,24 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ActiveStorageValidationAspect {
 
-    private final CatalogClient catalogClient;
+    private final AssetPricingPort assetPricingPort;
+    private final StorageAccountStatusPort storageAccountStatusPort;
 
     @Around("@annotation(com.example.order.annotation.VerifyActiveStorage)")
     public Object validateOrderStorageAccount(ProceedingJoinPoint joinPoint) throws Throwable {
         for (Object arg : joinPoint.getArgs()) {
             if (arg instanceof DeliveryOrderDto orderDto && orderDto.getVirtualAssetId() != null) {
-                VirtualAssetDto asset = catalogClient.getAssetById(orderDto.getVirtualAssetId());
-                if (asset == null) {
-                    throw new IllegalArgumentException(
-                            "Virtual asset not found: " + orderDto.getVirtualAssetId());
-                }
+                AssetPricingPort.AssetPricingInfo asset = assetPricingPort.getAssetPricing(orderDto.getVirtualAssetId());
 
-                if (asset.getStorageAccountId() != null) {
-                    StorageAccountDto account = catalogClient.getStorageAccountById(asset.getStorageAccountId());
-                    if (account != null && account.getStatus() != AccountStatus.ACTIVE) {
+                if (asset.storageAccountId() != null) {
+                    StorageAccountStatusPort.StorageAccountStatusInfo account =
+                            storageAccountStatusPort.getStorageAccountStatus(asset.storageAccountId());
+                    if (account.status() != AccountStatus.ACTIVE) {
                         log.warn("[AOP Order Guard] Замовлення відхилено: сховище '{}' має статус {}",
-                                account.getUsername(), account.getStatus());
+                                account.username(), account.status());
                         throw new IllegalArgumentException(
-                                "Cannot place order: storage account '" + account.getUsername() +
-                                        "' is " + account.getStatus() + ". Active storage is required.");
+                                "Cannot place order: storage account '" + account.username() +
+                                        "' is " + account.status() + ". Active storage is required.");
                     }
                 }
             }

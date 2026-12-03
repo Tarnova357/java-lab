@@ -53,3 +53,9 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+
+catalog:
+  grpc:
+    server:
+      enabled: ${CATALOG_GRPC_ENABLED:false}
+      port: ${CATALOG_GRPC_PORT:9090}

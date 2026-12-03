@@ -86,4 +86,9 @@ public class DeliveryOrderController {
     public ResponseEntity<DeliveryOrderDto> cancel(@PathVariable Long id) {
         return ResponseEntity.ok(service.cancel(id));
     }
+    @PreAuthorize("hasAnyRole('USER', 'ADMIN')")
+    @PostMapping("/{id}/confirm")
+    public ResponseEntity<DeliveryOrderDto> confirm(@PathVariable Long id) {
+        return ResponseEntity.ok(service.confirm(id));
+    }
 }

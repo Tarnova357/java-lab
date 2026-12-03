@@ -1,11 +1,10 @@
 package com.example.order.aspect;
 
 import com.example.common.dto.DeliveryOrderDto;
-import com.example.common.dto.StorageAccountDto;
-import com.example.common.dto.VirtualAssetDto;
 import com.example.common.enums.AccountStatus;
 import com.example.order.annotation.MaskCustomerTag;
-import com.example.order.client.CatalogClient;
+import com.example.order.port.AssetPricingPort;
+import com.example.order.port.StorageAccountStatusPort;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,7 +25,10 @@ import static org.mockito.Mockito.*;
 class AspectsUnitTest {
 
     @Mock
-    private CatalogClient catalogClient;
+    private AssetPricingPort assetPricingPort;
+
+    @Mock
+    private StorageAccountStatusPort storageAccountStatusPort;
 
     @Mock
     private ProceedingJoinPoint proceedingJoinPoint;
@@ -37,21 +39,14 @@ class AspectsUnitTest {
     @Test
     @DisplayName("ActiveStorageValidationAspect: дозволяє замовлення, якщо сховище ACTIVE")
     void activeStorageAspect_whenAccountActive_callsProceed() throws Throwable {
-        VirtualAssetDto asset = new VirtualAssetDto();
-        asset.setId(10L);
-        asset.setStorageAccountId(1L);
-
-        StorageAccountDto activeAccount = new StorageAccountDto();
-        activeAccount.setId(1L);
-        activeAccount.setUsername("bot_active");
-        activeAccount.setStatus(AccountStatus.ACTIVE);
-
         DeliveryOrderDto orderDto = new DeliveryOrderDto();
         orderDto.setVirtualAssetId(10L);
 
         when(proceedingJoinPoint.getArgs()).thenReturn(new Object[]{orderDto});
-        when(catalogClient.getAssetById(10L)).thenReturn(asset);
-        when(catalogClient.getStorageAccountById(1L)).thenReturn(activeAccount);
+        when(assetPricingPort.getAssetPricing(10L))
+                .thenReturn(new AssetPricingPort.AssetPricingInfo(10L, "ROBLOX", 15.0, 1L));
+        when(storageAccountStatusPort.getStorageAccountStatus(1L))
+                .thenReturn(new StorageAccountStatusPort.StorageAccountStatusInfo(1L, "bot_active", AccountStatus.ACTIVE));
         when(proceedingJoinPoint.proceed()).thenReturn(orderDto);
 
         Object result = activeStorageValidationAspect.validateOrderStorageAccount(proceedingJoinPoint);
@@ -63,21 +58,14 @@ class AspectsUnitTest {
     @Test
     @DisplayName("ActiveStorageValidationAspect: блокує замовлення, якщо сховище FROZEN")
     void activeStorageAspect_whenAccountFrozen_throwsExceptionAndSkipsProceed() throws Throwable {
-        VirtualAssetDto asset = new VirtualAssetDto();
-        asset.setId(10L);
-        asset.setStorageAccountId(1L);
-
-        StorageAccountDto frozenAccount = new StorageAccountDto();
-        frozenAccount.setId(1L);
-        frozenAccount.setUsername("bot_frozen");
-        frozenAccount.setStatus(AccountStatus.FROZEN);
-
         DeliveryOrderDto orderDto = new DeliveryOrderDto();
         orderDto.setVirtualAssetId(10L);
 
         when(proceedingJoinPoint.getArgs()).thenReturn(new Object[]{orderDto});
-        when(catalogClient.getAssetById(10L)).thenReturn(asset);
-        when(catalogClient.getStorageAccountById(1L)).thenReturn(frozenAccount);
+        when(assetPricingPort.getAssetPricing(10L))
+                .thenReturn(new AssetPricingPort.AssetPricingInfo(10L, "ROBLOX", 15.0, 1L));
+        when(storageAccountStatusPort.getStorageAccountStatus(1L))
+                .thenReturn(new StorageAccountStatusPort.StorageAccountStatusInfo(1L, "bot_frozen", AccountStatus.FROZEN));
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> activeStorageValidationAspect.validateOrderStorageAccount(proceedingJoinPoint));

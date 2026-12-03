@@ -1,5 +1,6 @@
 package com.example.order.config;
 
+import com.example.order.client.ResilientCatalogPortDecorator;
 import com.example.order.client.grpc.GrpcCatalogAdapter;
 import com.example.order.client.http.CatalogHttpExchangeClient;
 import com.example.order.client.http.HttpCatalogAdapter;
@@ -28,6 +29,21 @@ public class CatalogClientConfig {
             @Value("${catalog.grpc.client.host:localhost}") String grpcHost,
             @Value("${catalog.grpc.client.port:9090}") int grpcPort,
             @Value("${catalog.grpc.client.deadline-ms:2000}") long grpcDeadlineMs) {
+
+        CatalogPort rawAdapter = createRawAdapter(
+                transport, restBaseUrl, connectTimeoutMs, readTimeoutMs, grpcHost, grpcPort, grpcDeadlineMs
+        );
+        return new ResilientCatalogPortDecorator(rawAdapter);
+    }
+
+    public CatalogPort createRawAdapter(
+            String transport,
+            String restBaseUrl,
+            int connectTimeoutMs,
+            int readTimeoutMs,
+            String grpcHost,
+            int grpcPort,
+            long grpcDeadlineMs) {
 
         String normalized = transport == null ? "" : transport.trim().toLowerCase();
 

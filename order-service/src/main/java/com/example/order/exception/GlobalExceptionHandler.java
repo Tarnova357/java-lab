@@ -33,6 +33,14 @@ public class GlobalExceptionHandler {
         ));
     }
 
+    @ExceptionHandler(CatalogCircuitOpenException.class)
+    public ResponseEntity<?> handleCatalogCircuitOpen(CatalogCircuitOpenException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "error", "Service Unavailable (Circuit Breaker Open)",
+                "message", String.valueOf(ex.getMessage())
+        ));
+    }
+
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<?> handleAccessDeniedException(AccessDeniedException ex) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(

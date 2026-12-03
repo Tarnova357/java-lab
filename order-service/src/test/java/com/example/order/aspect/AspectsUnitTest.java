@@ -3,8 +3,10 @@ package com.example.order.aspect;
 import com.example.common.dto.DeliveryOrderDto;
 import com.example.common.enums.AccountStatus;
 import com.example.order.annotation.MaskCustomerTag;
+import com.example.order.entity.IdempotencyRecord;
 import com.example.order.port.AssetPricingPort;
 import com.example.order.port.StorageAccountStatusPort;
+import com.example.order.repository.IdempotencyRecordRepository;
 import org.aspectj.lang.ProceedingJoinPoint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -17,6 +19,7 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -75,9 +78,10 @@ class AspectsUnitTest {
     }
 
     @Test
-    @DisplayName("IdempotencyAspect: при дублікаті ключа повертає кеш")
+    @DisplayName("IdempotencyAspect: при дублікаті ключа повертає збережену відповідь з БД")
     void idempotencyAspect_whenDuplicateKey_returnsCachedAndSkipsSecondProceed() throws Throwable {
-        IdempotencyAspect idempotencyAspect = new IdempotencyAspect();
+        IdempotencyRecordRepository recordRepository = mock(IdempotencyRecordRepository.class);
+        IdempotencyAspect idempotencyAspect = new IdempotencyAspect(recordRepository);
 
         DeliveryOrderDto inputDto = new DeliveryOrderDto();
         inputDto.setCustomerTag("Player_One");
@@ -86,15 +90,26 @@ class AspectsUnitTest {
         expectedResponse.setId(100L);
         expectedResponse.setCustomerTag("Player_One");
 
+        IdempotencyRecord savedRecord = new IdempotencyRecord(
+                "anonymous",
+                "idem-key-777",
+                "{\"id\":100,\"customerTag\":\"Player_One\"}"
+        );
+
         when(proceedingJoinPoint.getArgs()).thenReturn(new Object[]{inputDto, "idem-key-777"});
         when(proceedingJoinPoint.proceed()).thenReturn(expectedResponse);
+        when(recordRepository.findByUserIdAndIdempotencyKey("anonymous", "idem-key-777"))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(savedRecord));
 
-        Object firstResult = idempotencyAspect.enforceIdempotency(proceedingJoinPoint);
-        Object secondResult = idempotencyAspect.enforceIdempotency(proceedingJoinPoint);
+        DeliveryOrderDto firstResult = (DeliveryOrderDto) idempotencyAspect.enforceIdempotency(proceedingJoinPoint);
+        DeliveryOrderDto secondResult = (DeliveryOrderDto) idempotencyAspect.enforceIdempotency(proceedingJoinPoint);
 
-        assertSame(expectedResponse, firstResult);
-        assertSame(expectedResponse, secondResult);
+        assertEquals(100L, firstResult.getId());
+        assertEquals(100L, secondResult.getId());
+        assertEquals("Player_One", secondResult.getCustomerTag());
         verify(proceedingJoinPoint, times(1)).proceed();
+        verify(recordRepository, times(1)).save(any(IdempotencyRecord.class));
     }
 
     @Test

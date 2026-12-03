@@ -7,8 +7,6 @@ import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
 
-import java.util.UUID;
-
 public class IdempotencyKeyArgumentResolver implements HandlerMethodArgumentResolver {
 
     public static final String HEADER_NAME = "Idempotency-Key";
@@ -28,6 +26,6 @@ public class IdempotencyKeyArgumentResolver implements HandlerMethodArgumentReso
         if (key != null && !key.isBlank()) {
             return key.trim();
         }
-        return UUID.randomUUID().toString();
+        return null;
     }
 }

@@ -53,3 +53,31 @@ catalog:
       host: ${CATALOG_GRPC_HOST:localhost}
       port: ${CATALOG_GRPC_PORT:9090}
       deadline-ms: ${CATALOG_GRPC_DEADLINE_MS:2000}
+
+resilience4j:
+  retry:
+    retry-aspect-order: 399
+    instances:
+      catalogService:
+        max-attempts: ${RESILIENCE_RETRY_MAX_ATTEMPTS:3}
+        wait-duration: ${RESILIENCE_RETRY_WAIT_DURATION:500ms}
+        retry-exceptions:
+          - com.example.order.exception.CatalogServiceUnavailableException
+        ignore-exceptions:
+          - com.example.order.exception.CatalogResourceNotFoundException
+          - io.github.resilience4j.circuitbreaker.CallNotPermittedException
+  circuitbreaker:
+    circuit-breaker-aspect-order: 400
+    instances:
+      catalogService:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: ${RESILIENCE_CB_SLIDING_WINDOW_SIZE:6}
+        minimum-number-of-calls: ${RESILIENCE_CB_MIN_CALLS:4}
+        failure-rate-threshold: ${RESILIENCE_CB_FAILURE_RATE_THRESHOLD:50}
+        wait-duration-in-open-state: ${RESILIENCE_CB_WAIT_OPEN_STATE:10s}
+        permitted-number-of-calls-in-half-open-state: ${RESILIENCE_CB_HALF_OPEN_CALLS:2}
+        automatic-transition-from-open-to-half-open-enabled: true
+        record-exceptions:
+          - com.example.order.exception.CatalogServiceUnavailableException
+        ignore-exceptions:
+          - com.example.order.exception.CatalogResourceNotFoundException

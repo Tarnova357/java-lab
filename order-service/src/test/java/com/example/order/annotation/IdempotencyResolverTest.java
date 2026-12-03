@@ -53,18 +53,15 @@ class IdempotencyResolverTest {
     }
 
     @Test
-    @DisplayName("IdempotencyKeyResolver: генерує UUID, якщо заголовок відсутній")
-    void idempotencyResolver_generatesUuidWhenHeaderMissing() {
+    @DisplayName("IdempotencyKeyResolver: повертає null, якщо заголовок відсутній")
+    void idempotencyResolver_returnsNullWhenHeaderMissing() {
         when(webRequest.getHeader("Idempotency-Key")).thenReturn(null);
 
         Object result = idempotencyResolver.resolveArgument(null, null, webRequest, null);
 
-        assertNotNull(result);
-        assertInstanceOf(String.class, result);
-        assertEquals(36, ((String) result).length());
+        assertNull(result);
     }
-
-    @SuppressWarnings("unused")
+    
     private static class SampleController {
         public void sampleMethod(@IdempotencyKey String key, String regularParam, @IdempotencyKey Long invalidType) {
         }

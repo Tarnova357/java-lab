@@ -76,7 +76,6 @@
     build:
       context: .
       dockerfile: order-service/Dockerfile
-    container_name: java_lab_order_service
     restart: on-failure
     depends_on:
       mysql:
@@ -97,7 +96,7 @@
       CATALOG_GRPC_DEADLINE_MS: 2000
       RABBITMQ_HOST: rabbitmq
     ports:
-      - "8082:8082"
+      - "8082-8083:8082"
     networks:
       - lab-network
 

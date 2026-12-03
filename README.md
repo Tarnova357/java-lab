@@ -1,19 +1,25 @@
-﻿# Лабораторна робота №9. Interservice communication
+﻿# Лабораторна робота №10. Resilience
 
-## Порти та адаптери
+## Resilience4j для міжсервісних викликів
 
-Взаємодія між order-service та catalog-service винесена за три порти в пакеті com.example.order.port: AssetPricingPort отримує ціну, платформу та ID сховища при оновленні замовлення (PUT /api/orders/{id}), AssetStockPort перевіряє залишок активу при підтвердженні замовлення (POST /api/orders/{id}/confirm), а StorageAccountStatusPort перевіряє статус сховища під час підтвердження замовлення та в аспекті ActiveStorageValidationAspect.
+Порт взаємодії CatalogPort (AssetPricingPort, AssetStockPort, StorageAccountStatusPort) огорнуто декоратором ResilientCatalogPortDecorator, при цьому сервіси та контролери не залежать від типів Resilience4j.
 
-Реалізовано два взаємозамінні адаптери: HttpCatalogAdapter використовує декларативний клієнт @HttpExchange (CatalogHttpExchangeClient) з явними тайм-аутами підключення та читання, а GrpcCatalogAdapter працює через CatalogQueryServiceGrpc із дедлайном (withDeadlineAfter) на кожен виклик.
+Механізм Retry повторює лише тимчасові збої CatalogServiceUnavailableException та ігнорує помилки відсутності ресурсу CatalogResourceNotFoundException і CallNotPermittedException. Механізм Circuit Breaker відстежує збої в ковзному вікні, не зараховує 404 як збій, розмикається при перевищенні порогу відмов та переходить через HALF_OPEN назад у CLOSED після успішних пробних викликів. Fallback перетворює CallNotPermittedException на власний виняток CatalogCircuitOpenException, який GlobalExceptionHandler повертає клієнту зі статусом 503 та поясненням причини.
 
-## Контракт, конфігурація та помилки
+Усі числові параметри (кількість спроб, затримка, розмір вікна, мінімальна кількість викликів, поріг відмов, тривалість стану OPEN, кількість проб у HALF_OPEN) винесені в order-service/src/main/resources/application.yml. Конфігурація ResilienceEventsLoggerConfig реєструє слухачі подій для логування кожної повторної спроби та кожного переходу стану вимикача.
 
-Контракт common/src/main/proto/catalog_query.proto генерує Java-класи під час збірки Maven у директорію target/generated-sources/protobuf.
+## Ключ ідемпотентності
 
-gRPC-сервер (CatalogGrpcServiceImpl, CatalogGrpcServerLifecycle) у catalog-service за замовчуванням вимкнений (catalog.grpc.server.enabled=false), запускається на порту 9090 та повертає статус NOT_FOUND, якщо запис відсутній.
+Ендпоінт створення замовлення POST /api/orders приймає заголовок Idempotency-Key. Перший успішний запит зберігає серіалізовану відповідь у таблиці idempotency_records із прив'язкою до ідентифікатора поточного користувача, а повторний запит цього ж користувача з тим самим ключем повертає збережену відповідь без створення дубліката.
 
-Режим клієнта задається властивістю catalog.client.transport (http або grpc). При передачі невідомого значення додаток зупиняється під час старту з IllegalStateException. Технічні помилки обох адаптерів перетворюються на CatalogResourceNotFoundException (404 Not Found) та CatalogServiceUnavailableException (503 Service Unavailable) у GlobalExceptionHandler.
+Однаковий ключ від різних користувачів обробляється як два окремі запити. Помилкові відповіді (зокрема 5xx) не зберігаються, що дозволяє повторити запит. Запити без заголовка Idempotency-Key виконуються у звичайному режимі без звернення до таблиці ідемпотентності.
+
+## Блокування запланованого завдання ShedLock
+
+Додано заплановане завдання OrderStatsAuditScheduler з анотацією @Scheduled, захищене @SchedulerLock. Провайдер блокувань JdbcTemplateLockProvider налаштовано в SchedulerLockConfig зі збереженням стану блокування у таблиці shedlock (міграція Liquibase).
 
 ## Перевірка
 
-Модульні тести (catalog-service/src/test/java/com/example/catalog/grpc/CatalogGrpcServiceImplTest.java та order-service/src/test/java/com/example/order/client/CatalogAdaptersTest.java  (.\mvnw.cmd test) )     перевіряють gRPC-сервер, обидва клієнтські адаптери, таймаути та дедлайни, мапінг помилок 404 і 503, а також валідацію конфігурації. У Docker перевірено роботу в режимах grpc і http, відповідь 404 для неіснуючого активу та 503 при зупинці catalog-service.
+Запуск модульних тестів виконується командою .\mvnw.cmd test. До цієї лабораторної роботи належать тести order-service/src/test/java/com/example/order/client/ResilientCatalogDecoratorTest.java, order-service/src/test/java/com/example/order/aspect/IdempotencyUserBoundTest.java, order-service/src/test/java/com/example/order/scheduler/ShedLockSchedulerTest.java, order-service/src/test/java/com/example/order/annotation/IdempotencyResolverTest.java та order-service/src/test/java/com/example/order/aspect/AspectsUnitTest.java.
+
+У Docker перевірено роботу Retry, розмикання та відновлення Circuit Breaker із поверненням 503 через Fallback, ідемпотентність POST /api/orders для різних користувачів і виконання @Scheduled методу лише на одному з двох запущених інстансів order-service.

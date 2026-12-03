@@ -44,7 +44,7 @@ class CatalogAdaptersTest {
     @DisplayName("1. Невідоме значення catalog.client.transport зупиняє ініціалізацію біна")
     void config_invalidTransport_throwsIllegalStateException() {
         IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
-                clientConfig.catalogPortAdapter(
+                clientConfig.createRawAdapter(
                         "soap",
                         "http://localhost:8080",
                         1000,
@@ -105,7 +105,7 @@ class CatalogAdaptersTest {
 
         try {
             String baseUrl = "http://localhost:" + server.getAddress().getPort();
-            CatalogPort port = clientConfig.catalogPortAdapter(
+            CatalogPort port = clientConfig.createRawAdapter(
                     "http", baseUrl, 500, 200, "localhost", 9090, 1000
             );
             assertInstanceOf(HttpCatalogAdapter.class, port);
@@ -188,8 +188,8 @@ class CatalogAdaptersTest {
                 .build()
                 .start();
 
-        CatalogPort port = clientConfig.catalogPortAdapter(
-                "grpc", "http://localhost:8080", 1000, 1000, "localhost", grpcServer.getPort(), 300
+        CatalogPort port = clientConfig.createRawAdapter(
+                "grpc", "http://localhost:8080", 1000, 1000, "localhost", grpcServer.getPort(), 1000
         );
         assertInstanceOf(GrpcCatalogAdapter.class, port);
 

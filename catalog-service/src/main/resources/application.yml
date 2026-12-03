@@ -53,9 +53,20 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+  batch:
+    jdbc:
+      initialize-schema: never
+    job:
+      enabled: false
 
 catalog:
   grpc:
     server:
       enabled: ${CATALOG_GRPC_ENABLED:false}
       port: ${CATALOG_GRPC_PORT:9090}
+
+app:
+  batch:
+    import-dir: ${BATCH_IMPORT_DIR:imports}
+    chunk-size: ${BATCH_CHUNK_SIZE:3}
+    skip-limit: ${BATCH_SKIP_LIMIT:5}

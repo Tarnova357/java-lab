@@ -80,5 +80,47 @@
                              columnNames="user_id, idempotency_key"
                              constraintName="uk_user_idempotency_key"/>
     </changeSet>
+    <changeSet id="6-add-order-auditing-and-envers" author="developer">
+        <addColumn tableName="delivery_order">
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <createTable tableName="revinfo">
+            <column name="rev" type="INT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="revtstmp" type="BIGINT"/>
+            <column name="username" type="VARCHAR(255)"/>
+        </createTable>
+
+        <createTable tableName="delivery_order_aud">
+            <column name="id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="rev" type="INT"><constraints nullable="false" foreignKeyName="fk_delivery_order_aud_rev" references="revinfo(rev)"/></column>
+            <column name="revtype" type="TINYINT"/>
+            <column name="customer_tag" type="VARCHAR(255)"/>
+            <column name="quantity" type="BIGINT"/>
+            <column name="total_price" type="DOUBLE"/>
+            <column name="platform" type="VARCHAR(100)"/>
+            <column name="status" type="VARCHAR(50)"/>
+            <column name="virtual_asset_id" type="BIGINT"/>
+            <column name="created_at" type="TIMESTAMP"/>
+            <column name="created_by" type="VARCHAR(255)"/>
+            <column name="updated_at" type="TIMESTAMP"/>
+            <column name="updated_by" type="VARCHAR(255)"/>
+        </createTable>
+        <addPrimaryKey tableName="delivery_order_aud" columnNames="id, rev" constraintName="pk_delivery_order_aud"/>
+    </changeSet>
+
     <include file="db/changelog/quartz-tables.xml"/>
 </databaseChangeLog>

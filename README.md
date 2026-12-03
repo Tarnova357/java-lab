@@ -1,25 +1,27 @@
-﻿# Лабораторна робота №10. Resilience
+﻿# Лабораторна робота №11. Auditing
 
-## Resilience4j для міжсервісних викликів
+## Spring Data Auditing
 
-Порт взаємодії CatalogPort (AssetPricingPort, AssetStockPort, StorageAccountStatusPort) огорнуто декоратором ResilientCatalogPortDecorator, при цьому сервіси та контролери не залежать від типів Resilience4j.
+До StorageAccount, VirtualAsset та DeliveryOrder додано поля createdAt, createdBy, updatedAt, updatedBy. AuditorAware бере користувача із SecurityContext (JWT/OIDC), а за його відсутності підставляє SYSTEM.
 
-Механізм Retry повторює лише тимчасові збої CatalogServiceUnavailableException та ігнорує помилки відсутності ресурсу CatalogResourceNotFoundException і CallNotPermittedException. Механізм Circuit Breaker відстежує збої в ковзному вікні, не зараховує 404 як збій, розмикається при перевищенні порогу відмов та переходить через HALF_OPEN назад у CLOSED після успішних пробних викликів. Fallback перетворює CallNotPermittedException на власний виняток CatalogCircuitOpenException, який GlobalExceptionHandler повертає клієнту зі статусом 503 та поясненням причини.
+Реалізовано у файлах: catalog-service/src/main/java/com/example/catalog/config/JpaAuditingConfig.java, order-service/src/main/java/com/example/order/config/JpaAuditingConfig.java, catalog-service/src/main/java/com/example/catalog/entity/StorageAccount.java, catalog-service/src/main/java/com/example/catalog/entity/VirtualAsset.java, order-service/src/main/java/com/example/order/entity/DeliveryOrder.java.
 
-Усі числові параметри (кількість спроб, затримка, розмір вікна, мінімальна кількість викликів, поріг відмов, тривалість стану OPEN, кількість проб у HALF_OPEN) винесені в order-service/src/main/resources/application.yml. Конфігурація ResilienceEventsLoggerConfig реєструє слухачі подій для логування кожної повторної спроби та кожного переходу стану вимикача.
+## Історія змін Hibernate Envers
 
-## Ключ ідемпотентності
+Для всіх трьох сутностей увімкнено @Audited із таблицею ревізій revinfo (версія, час, автор). Поле VirtualAsset.assetType виключено через @NotAudited, оскільки це статичний тип товару, який не впливає на залишки чи ціну. Історія доступна для ADMIN через GET /api/admin/audit/storage-accounts/{id}, /virtual-assets/{id} та /orders/{id}.
 
-Ендпоінт створення замовлення POST /api/orders приймає заголовок Idempotency-Key. Перший успішний запит зберігає серіалізовану відповідь у таблиці idempotency_records із прив'язкою до ідентифікатора поточного користувача, а повторний запит цього ж користувача з тим самим ключем повертає збережену відповідь без створення дубліката.
+Реалізовано у файлах: catalog-service/src/main/java/com/example/catalog/entity/CustomRevisionEntity.java, order-service/src/main/java/com/example/order/entity/CustomRevisionEntity.java, catalog-service/src/main/java/com/example/catalog/controller/AuditHistoryController.java, order-service/src/main/java/com/example/order/controller/OrderAuditHistoryController.java.
 
-Однаковий ключ від різних користувачів обробляється як два окремі запити. Помилкові відповіді (зокрема 5xx) не зберігаються, що дозволяє повторити запит. Запити без заголовка Idempotency-Key виконуються у звичайному режимі без звернення до таблиці ідемпотентності.
+## Spring Batch імпорт CSV
 
-## Блокування запланованого завдання ShedLock
+Реалізовано chunk-oriented імпорт CSV (importVirtualAssetsJob) із розміром чанку та лімітом пропусків із application.yml. Processor створює нові записи, оновлює змінені та фільтрує незмінені (повертає null). Некоректні рядки пропускаються з логуванням номера рядка й причини. Імпорт виконується під identity BATCH_IMPORT.
 
-Додано заплановане завдання OrderStatsAuditScheduler з анотацією @Scheduled, захищене @SchedulerLock. Провайдер блокувань JdbcTemplateLockProvider налаштовано в SchedulerLockConfig зі збереженням стану блокування у таблиці shedlock (міграція Liquibase).
+Запуск через POST /api/admin/assets/import повертає 202 та executionId, блокує path traversal і повторний імпорт того самого файлу (409; параметр force=true для примусового перезапуску). Статус і лічильники (read, write, filter, skip) повертає GET /api/admin/assets/import/{executionId}.
 
-## Перевірка
+Реалізовано у файлах: catalog-service/src/main/java/com/example/catalog/config/AssetBatchConfig.java, catalog-service/src/main/resources/application.yml, catalog-service/src/main/java/com/example/catalog/batch/AssetCsvItemProcessor.java, catalog-service/src/main/java/com/example/catalog/batch/AssetImportSkipListener.java, catalog-service/src/main/java/com/example/catalog/controller/AssetBatchImportController.java.
 
-Запуск модульних тестів виконується командою .\mvnw.cmd test. До цієї лабораторної роботи належать тести order-service/src/test/java/com/example/order/client/ResilientCatalogDecoratorTest.java, order-service/src/test/java/com/example/order/aspect/IdempotencyUserBoundTest.java, order-service/src/test/java/com/example/order/scheduler/ShedLockSchedulerTest.java, order-service/src/test/java/com/example/order/annotation/IdempotencyResolverTest.java та order-service/src/test/java/com/example/order/aspect/AspectsUnitTest.java.
+## Міграції та перевірка
 
-У Docker перевірено роботу Retry, розмикання та відновлення Circuit Breaker із поверненням 503 через Fallback, ідемпотентність POST /api/orders для різних користувачів і виконання @Scheduled методу лише на одному з двох запущених інстансів order-service.
+Усі таблиці аудиту (revinfo, storage_account_aud, virtual_asset_aud, delivery_order_aud), audit-колонки та таблиці метаданих Spring Batch створюються виключно міграціями Liquibase: catalog-service/src/main/resources/db/changelog/db.changelog-master.xml, catalog-service/src/main/resources/db/changelog/batch-tables.xml, order-service/src/main/resources/db/changelog/db.changelog-master.xml.
+
+Модульні тести запускаються командою .\mvnw.cmd test і знаходяться у файлах: catalog-service/src/test/java/com/example/catalog/audit/CatalogAuditingTest.java, catalog-service/src/test/java/com/example/catalog/batch/AssetBatchUnitTest.java, order-service/src/test/java/com/example/order/audit/OrderAuditingTest.java.

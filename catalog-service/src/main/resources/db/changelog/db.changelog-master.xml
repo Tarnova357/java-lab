@@ -60,5 +60,78 @@
             </column>
         </createTable>
     </changeSet>
+    <changeSet id="4-add-auditing-columns" author="developer">
+        <addColumn tableName="storage_account">
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+
+        <addColumn tableName="virtual_asset">
+            <column name="created_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="created_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_at" type="TIMESTAMP" defaultValueComputed="CURRENT_TIMESTAMP">
+                <constraints nullable="false"/>
+            </column>
+            <column name="updated_by" type="VARCHAR(255)" defaultValue="SYSTEM">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+    </changeSet>
+
+    <changeSet id="5-create-envers-tables" author="developer">
+        <createTable tableName="revinfo">
+            <column name="rev" type="INT" autoIncrement="true">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="revtstmp" type="BIGINT"/>
+            <column name="username" type="VARCHAR(255)"/>
+        </createTable>
+
+        <createTable tableName="storage_account_aud">
+            <column name="id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="rev" type="INT"><constraints nullable="false" foreignKeyName="fk_storage_account_aud_rev" references="revinfo(rev)"/></column>
+            <column name="revtype" type="TINYINT"/>
+            <column name="username" type="VARCHAR(255)"/>
+            <column name="platform" type="VARCHAR(100)"/>
+            <column name="status" type="VARCHAR(50)"/>
+            <column name="created_at" type="TIMESTAMP"/>
+            <column name="created_by" type="VARCHAR(255)"/>
+            <column name="updated_at" type="TIMESTAMP"/>
+            <column name="updated_by" type="VARCHAR(255)"/>
+        </createTable>
+        <addPrimaryKey tableName="storage_account_aud" columnNames="id, rev" constraintName="pk_storage_account_aud"/>
+
+        <createTable tableName="virtual_asset_aud">
+            <column name="id" type="BIGINT"><constraints nullable="false"/></column>
+            <column name="rev" type="INT"><constraints nullable="false" foreignKeyName="fk_virtual_asset_aud_rev" references="revinfo(rev)"/></column>
+            <column name="revtype" type="TINYINT"/>
+            <column name="name" type="VARCHAR(255)"/>
+            <column name="amount" type="BIGINT"/>
+            <column name="platform" type="VARCHAR(100)"/>
+            <column name="unit_price" type="DOUBLE"/>
+            <column name="storage_account_id" type="BIGINT"/>
+            <column name="created_at" type="TIMESTAMP"/>
+            <column name="created_by" type="VARCHAR(255)"/>
+            <column name="updated_at" type="TIMESTAMP"/>
+            <column name="updated_by" type="VARCHAR(255)"/>
+        </createTable>
+        <addPrimaryKey tableName="virtual_asset_aud" columnNames="id, rev" constraintName="pk_virtual_asset_aud"/>
+    </changeSet>
+
+    <include file="db/changelog/batch-tables.xml"/>
     <include file="db/changelog/quartz-tables.xml"/>
 </databaseChangeLog>

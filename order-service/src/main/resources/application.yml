@@ -38,6 +38,10 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USERNAME:guest}
     password: ${RABBITMQ_PASSWORD:guest}
+  freemarker:
+    template-loader-path: classpath:/templates/reports/
+    suffix: .ftlh
+    charset: UTF-8
 
 
 catalog:
@@ -81,3 +85,10 @@ resilience4j:
           - com.example.order.exception.CatalogServiceUnavailableException
         ignore-exceptions:
           - com.example.order.exception.CatalogResourceNotFoundException
+
+app:
+  reporting:
+    font-path: ${REPORTING_FONT_PATH:fonts/arial.ttf}
+    max-pdf-rows: ${REPORTING_MAX_PDF_ROWS:50}
+    storage-dir: ${REPORTING_STORAGE_DIR:generated-reports}
+    timezone: ${REPORTING_TIMEZONE:Europe/Kyiv}

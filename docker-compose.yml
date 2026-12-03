@@ -99,7 +99,12 @@
       - "8082-8083:8082"
     networks:
       - lab-network
+    volumes:
+      - order_reports_data:/app/generated-reports
 
 networks:
   lab-network:
     driver: bridge
+
+volumes:
+  order_reports_data:
